@@ -7,6 +7,7 @@ const TopBar = () => {
     isRunning,
     toggleDataStream,
     refreshData,
+    refreshAllData,
     searchTerm,
     setSearchTerm,
   } = useDataStream();
@@ -74,7 +75,7 @@ const TopBar = () => {
 
             <button
               className="control-btn refresh-btn"
-              onClick={refreshData}
+              onClick={refreshAllData}
               title="刷新数据"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -115,7 +116,20 @@ const TopBar = () => {
             </button>
           </div>
 
+          {/* User Info Section */}
+          <div className="user-info">
+            <div className="user-avatar">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+            <div className="user-details">
+              <div className="user-name">User</div>
+              <div className="user-status">未登录</div>
+            </div>
           </div>
+        </div>
       </div>
     </header>
   );

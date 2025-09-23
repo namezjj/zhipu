@@ -15,7 +15,9 @@ const ACTIONS = {
   SET_DIMENSION: 'SET_DIMENSION',
   SET_METRIC: 'SET_METRIC',
   SET_PLAYBACK: 'SET_PLAYBACK',
-  RESET_STATE: 'RESET_STATE'
+  RESET_STATE: 'RESET_STATE',
+  TOGGLE_DATA_STREAM: 'TOGGLE_DATA_STREAM',
+  FORCE_REFRESH: 'FORCE_REFRESH'
 };
 
 // Initial state
@@ -175,6 +177,26 @@ const appReducer = (state, action) => {
         theme: state.theme // Preserve theme preference
       };
 
+    case ACTIONS.TOGGLE_DATA_STREAM:
+      return {
+        ...state,
+        dataStream: {
+          ...state.dataStream,
+          isRunning: !state.dataStream.isRunning,
+          lastUpdate: !state.dataStream.isRunning ? Date.now() : state.dataStream.lastUpdate
+        }
+      };
+
+    case ACTIONS.FORCE_REFRESH:
+      return {
+        ...state,
+        dataStream: {
+          ...state.dataStream,
+          forceRefresh: Date.now(), // Timestamp for force refresh
+          lastUpdate: Date.now()
+        }
+      };
+
     default:
       return state;
   }
@@ -261,7 +283,12 @@ export const AppProvider = ({ children }) => {
     addNotification: (notification) => dispatch({ type: ACTIONS.ADD_NOTIFICATION, payload: notification }),
     removeNotification: (id) => dispatch({ type: ACTIONS.REMOVE_NOTIFICATION, payload: id }),
     clearNotifications: () => dispatch({ type: ACTIONS.CLEAR_NOTIFICATIONS }),
-    resetState: () => dispatch({ type: ACTIONS.RESET_STATE })
+    resetState: () => dispatch({ type: ACTIONS.RESET_STATE }),
+    toggleDataStream: () => dispatch({ type: ACTIONS.TOGGLE_DATA_STREAM }),
+    refreshAllData: () => {
+      // Force refresh that works even when paused
+      dispatch({ type: ACTIONS.FORCE_REFRESH });
+    }
   };
 
   const value = {
@@ -300,7 +327,9 @@ export const useDataStream = () => {
   return {
     dataStream: state.dataStream,
     setSearchTerm: actions.setSearchTerm,
-    setDataStream: actions.setDataStream
+    setDataStream: actions.setDataStream,
+    toggleDataStream: actions.toggleDataStream,
+    refreshAllData: actions.refreshAllData
   };
 };
 

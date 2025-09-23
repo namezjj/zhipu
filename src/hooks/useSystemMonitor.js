@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useDataStream as useDataStreamContext } from '../context/AppContext';
 
 const mockServers = [
   { id: 1, name: 'Web-Server-01', region: 'us-east-1' },
@@ -125,6 +126,10 @@ export const useSystemMonitor = (refreshInterval = 1500) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(null);
 
+  // Use global pause state
+  const { dataStream } = useDataStreamContext();
+  const { isRunning, forceRefresh } = dataStream;
+
   const refreshMetrics = useCallback(() => {
     setIsRefreshing(true);
 
@@ -137,19 +142,53 @@ export const useSystemMonitor = (refreshInterval = 1500) => {
     setIsRefreshing(false);
   }, []);
 
+  // Complete data reset function
+  const resetSystemMetrics = useCallback(() => {
+    // Clear all metrics and health data
+    setMetrics(null);
+    setHealth(null);
+    setIsRefreshing(true);
+
+    // Generate fresh data after a short delay
+    setTimeout(() => {
+      const newMetrics = generateSystemMetrics();
+      const healthEvaluation = evaluateHealthStatus(newMetrics);
+
+      setMetrics(newMetrics);
+      setHealth(healthEvaluation);
+      setLastRefresh(new Date());
+      setIsRefreshing(false);
+    }, 100);
+  }, []);
+
   // Initialize metrics
   useEffect(() => {
     refreshMetrics();
   }, [refreshMetrics]);
 
-  // Set up auto-refresh
+  // Watch for force refresh events (works even when paused)
   useEffect(() => {
+    if (!forceRefresh) return;
+
+    const now = Date.now();
+    const timeSinceRefresh = now - forceRefresh;
+
+    // If refresh was just triggered (within 1000ms), execute data reset
+    if (timeSinceRefresh < 1000) {
+      resetSystemMetrics();
+    }
+  }, [forceRefresh, resetSystemMetrics]);
+
+  // Set up auto-refresh that respects global pause state
+  useEffect(() => {
+    if (!isRunning) return; // Don't refresh when paused
+
     const interval = setInterval(() => {
       refreshMetrics();
     }, refreshInterval);
 
     return () => clearInterval(interval);
-  }, [refreshInterval, refreshMetrics]);
+  }, [refreshInterval, refreshMetrics, isRunning]);
 
   const formatUptime = (timestamp) => {
     if (!timestamp) return '--';

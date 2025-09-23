@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useDataStream as useDataStreamContext } from '../context/AppContext';
 
 const mockServers = [
   { id: 1, name: 'Web-Server-01', region: 'us-east-1', type: 'web' },
@@ -211,14 +212,34 @@ export const useVisualizationData = (refreshInterval = 2000) => {
   const [currentDimension, setCurrentDimension] = useState('server');
   const [currentMetric, setCurrentMetric] = useState('cpu');
   const [playbackTimestamp, setPlaybackTimestamp] = useState(Date.now());
-  const [isPlaying, setIsPlaying] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Use global pause state instead of local isPlaying
+  const { dataStream } = useDataStreamContext();
+  const { isRunning, forceRefresh } = dataStream;
 
   const generateNewData = useCallback(() => {
     const newData = generateHistoricalData(15);
     setHistoricalData(newData);
     setPlaybackTimestamp(Date.now());
     setIsLoading(false);
+  }, []);
+
+  // Complete data reset function
+  const resetVisualizationData = useCallback(() => {
+    // Clear all historical data
+    setHistoricalData([]);
+    setIsLoading(true);
+
+    // Reset timestamp to now
+    setPlaybackTimestamp(Date.now());
+
+    // Generate fresh data after a short delay
+    setTimeout(() => {
+      const newData = generateHistoricalData(15);
+      setHistoricalData(newData);
+      setIsLoading(false);
+    }, 100);
   }, []);
 
   const getCurrentData = useCallback(() => {
@@ -258,7 +279,8 @@ export const useVisualizationData = (refreshInterval = 2000) => {
   }, [getCurrentData]);
 
   const togglePlayback = useCallback(() => {
-    setIsPlaying(prev => !prev);
+    // This will now delegate to the global toggle
+    // But we keep this for backward compatibility
   }, []);
 
   const setPlaybackTime = useCallback((timestamp) => {
@@ -270,23 +292,36 @@ export const useVisualizationData = (refreshInterval = 2000) => {
     generateNewData();
   }, [generateNewData]);
 
-  // Auto-refresh when playing
+  // Watch for force refresh events (works even when paused)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!forceRefresh) return;
+
+    const now = Date.now();
+    const timeSinceRefresh = now - forceRefresh;
+
+    // If refresh was just triggered (within 1000ms), execute data reset
+    if (timeSinceRefresh < 1000) {
+      resetVisualizationData();
+    }
+  }, [forceRefresh, resetVisualizationData]);
+
+  // Auto-refresh respects global pause state
+  useEffect(() => {
+    if (!isRunning) return;
 
     const interval = setInterval(() => {
       generateNewData();
     }, refreshInterval);
 
     return () => clearInterval(interval);
-  }, [isPlaying, refreshInterval, generateNewData]);
+  }, [isRunning, refreshInterval, generateNewData]);
 
   return {
     historicalData,
     currentDimension,
     currentMetric,
     playbackTimestamp,
-    isPlaying,
+    isPlaying: isRunning, // Map global state to expected interface
     isLoading,
     getCurrentData,
     getTimeSeries,

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useDataStream as useDataStreamContext } from '../context/AppContext';
 
 const mockServers = [
   { id: 1, name: 'Web-Server-01', tags: ['web', 'production'], region: 'us-east-1', status: 'active' },
@@ -42,59 +43,27 @@ const loadStateFromStorage = (key, defaultValue) => {
 
 export const useDataStream = () => {
   const [data, setData] = useState([]);
-  const [isRunning, setIsRunning] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [lastUpdate, setLastUpdate] = useState(null);
   const [error, setError] = useState(null);
 
   const intervalRef = useRef(null);
   const isMounted = useRef(true);
 
-  // Load persisted state on mount
-  useEffect(() => {
-    const persistedState = loadStateFromStorage('dataStreamState', {
-      isRunning: false,
-      searchTerm: '',
-      lastUpdate: null
-    });
-
-    setIsRunning(persistedState.isRunning);
-    setSearchTerm(persistedState.searchTerm);
-    setLastUpdate(persistedState.lastUpdate);
-
-    // Initial data load
-    refreshData();
-
-    return () => {
-      isMounted.current = false;
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, []);
-
-  // Save state to localStorage when important values change
-  useEffect(() => {
-    const stateToSave = {
-      isRunning,
-      searchTerm,
-      lastUpdate
-    };
-    saveStateToStorage('dataStreamState', stateToSave);
-  }, [isRunning, searchTerm, lastUpdate]);
+  // Use global state from AppContext
+  const { dataStream, setSearchTerm, toggleDataStream } = useDataStreamContext();
+  const { isRunning, searchTerm: globalSearchTerm, lastUpdate, forceRefresh } = dataStream;
 
   const filteredData = useCallback(() => {
-    if (!searchTerm.trim()) return data;
+    if (!globalSearchTerm.trim()) return data;
 
     return data.filter(item => {
-      const searchLower = searchTerm.toLowerCase();
+      const searchLower = globalSearchTerm.toLowerCase();
       return (
         item.name.toLowerCase().includes(searchLower) ||
         item.tags.some(tag => tag.toLowerCase().includes(searchLower)) ||
         item.region.toLowerCase().includes(searchLower)
       );
     });
-  }, [data, searchTerm]);
+  }, [data, globalSearchTerm]);
 
   const generateNewData = useCallback(() => {
     try {
@@ -112,62 +81,85 @@ export const useDataStream = () => {
     }
   }, []);
 
-  const startDataStream = useCallback(() => {
-    if (isRunning) return;
-
-    setIsRunning(true);
-    setError(null);
-
-    // Start interval if not already running
-    if (!intervalRef.current) {
+  // Start or stop data stream based on global state
+  useEffect(() => {
+    if (isRunning && !intervalRef.current) {
+      // Start interval
       intervalRef.current = setInterval(() => {
         generateNewData();
       }, 2000);
+    } else if (!isRunning && intervalRef.current) {
+      // Stop interval
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
+
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
   }, [isRunning, generateNewData]);
 
-  const stopDataStream = useCallback(() => {
-    if (!isRunning) return;
+  const refreshData = useCallback(() => {
+    generateNewData();
+  }, [generateNewData]);
 
-    setIsRunning(false);
+  const resetData = useCallback(() => {
+    // Complete data reset: clear everything
+    setData([]);
+    setError(null);
+
+    // Clear any running interval
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+
+    // Generate fresh data immediately
+    setTimeout(() => {
+      generateNewData();
+    }, 100);
+  }, [generateNewData]);
+
+  const clearSearch = useCallback(() => {
+    setSearchTerm('');
+  }, [setSearchTerm]);
+
+  // Handle global data reset
+  const handleDataReset = useCallback(() => {
+    // Complete reset: clear all data and restart fresh
+    setData([]);
+    setError(null);
 
     // Clear interval
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-  }, [isRunning]);
 
-  const refreshData = useCallback(() => {
+    // Generate new fresh data
     generateNewData();
   }, [generateNewData]);
 
-  const toggleDataStream = useCallback(() => {
-    if (isRunning) {
-      stopDataStream();
-    } else {
-      startDataStream();
-    }
-  }, [isRunning, startDataStream, stopDataStream]);
-
-  const resetData = useCallback(() => {
-    setData([]);
-    setSearchTerm('');
-    setError(null);
-    setLastUpdate(null);
-    stopDataStream();
-  }, [stopDataStream]);
-
-  const clearSearch = useCallback(() => {
-    setSearchTerm('');
+  // Initial data load
+  useEffect(() => {
+    refreshData();
   }, []);
 
-  // Auto-start if was running before
+  // Watch for force refresh events (works even when paused)
   useEffect(() => {
-    if (isRunning && !intervalRef.current) {
-      startDataStream();
+    if (!forceRefresh) return;
+
+    const now = Date.now();
+    const timeSinceRefresh = now - forceRefresh;
+
+    // If refresh was just triggered (within 1000ms), execute data reset
+    if (timeSinceRefresh < 1000) {
+      handleDataReset();
     }
-  }, [isRunning, startDataStream]);
+  }, [forceRefresh, handleDataReset]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -175,6 +167,7 @@ export const useDataStream = () => {
       isMounted.current = false;
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
+        intervalRef.current = null;
       }
     };
   }, []);
@@ -183,11 +176,9 @@ export const useDataStream = () => {
     data: filteredData(),
     isRunning,
     toggleDataStream,
-    startDataStream,
-    stopDataStream,
     refreshData,
     resetData,
-    searchTerm,
+    searchTerm: globalSearchTerm,
     setSearchTerm,
     clearSearch,
     lastUpdate,

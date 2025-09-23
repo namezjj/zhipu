@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useDataStream as useDataStreamContext } from '../context/AppContext';
 
 const mockTasks = [
   {
@@ -134,10 +135,31 @@ export const useTasks = () => {
   const [selectedTask, setSelectedTask] = useState(null);
   const [filter, setFilter] = useState('all'); // all, running, completed, failed, pending
 
+  // Get global search term and refresh state
+  const { dataStream } = useDataStreamContext();
+  const { searchTerm, forceRefresh } = dataStream;
+
   const filteredTasks = useCallback(() => {
-    if (filter === 'all') return tasks;
-    return tasks.filter(task => task.status === filter);
-  }, [tasks, filter]);
+    let filtered = tasks;
+
+    // Apply status filter
+    if (filter !== 'all') {
+      filtered = filtered.filter(task => task.status === filter);
+    }
+
+    // Apply search filter
+    if (searchTerm.trim()) {
+      const searchLower = searchTerm.toLowerCase();
+      filtered = filtered.filter(task =>
+        task.name.toLowerCase().includes(searchLower) ||
+        task.targetCluster.toLowerCase().includes(searchLower) ||
+        task.description.toLowerCase().includes(searchLower) ||
+        task.type.toLowerCase().includes(searchLower)
+      );
+    }
+
+    return filtered;
+  }, [tasks, filter, searchTerm]);
 
   const updateTaskProgress = useCallback((taskId, progress) => {
     setTasks(prev => prev.map(task =>
@@ -226,8 +248,32 @@ export const useTasks = () => {
     return colorMap[severity] || 'var(--text-secondary)';
   };
 
-  // Simulate task progress updates
+  // Complete data reset function
+  const resetTasksData = useCallback(() => {
+    // Reset all tasks to initial state
+    setTasks(mockTasks);
+    setAlerts(mockAlerts);
+    setSelectedTask(null);
+    setFilter('all');
+  }, []);
+
+  // Watch for force refresh events (works even when paused)
   useEffect(() => {
+    if (!forceRefresh) return;
+
+    const now = Date.now();
+    const timeSinceRefresh = now - forceRefresh;
+
+    // If refresh was just triggered (within 1000ms), execute data reset
+    if (timeSinceRefresh < 1000) {
+      resetTasksData();
+    }
+  }, [forceRefresh, resetTasksData]);
+
+  // Simulate task progress updates - respect global pause state
+  useEffect(() => {
+    if (!dataStream.isRunning) return; // Don't update when paused
+
     const interval = setInterval(() => {
       setTasks(prev => prev.map(task => {
         if (task.status === 'running' && task.progress < 100) {
@@ -256,7 +302,7 @@ export const useTasks = () => {
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [updateTaskStatus, addTaskLog]);
+  }, [updateTaskStatus, addTaskLog, dataStream.isRunning]);
 
   return {
     tasks: filteredTasks(),
